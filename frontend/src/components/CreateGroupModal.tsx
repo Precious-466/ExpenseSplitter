@@ -1,5 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { groupsApi } from '../api/endpoints';
+import type { GroupMember } from '../types';
+import MemberPicker from './MemberPicker';
 
 interface Props {
   onClose: () => void;
@@ -9,23 +11,26 @@ interface Props {
 export default function CreateGroupModal({ onClose, onCreated }: Props) {
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
-  const [emailsInput, setEmailsInput] = useState('');
+  const [people, setPeople] = useState<GroupMember[]>([]);
+  const [query, setQuery] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setError('');
+    if (query.trim()) {
+      setError(`Click a person to add "${query.trim()}", or clear the search box.`);
+      return;
+    }
     setLoading(true);
     try {
-      const emails = emailsInput
-        .split(',')
-        .map((s) => s.trim())
-        .filter(Boolean);
-      const group = await groupsApi.create(name, description, emails);
+      const group = await groupsApi.create(name, description, people.map((p) => p.email));
       onCreated(group.id);
-    } catch {
-      setError('Could not create group. Check the member emails.');
+    } catch (err: any) {
+      // Some API errors are plain text, others are objects that React can't display.
+      const message = err?.response?.data;
+      setError(typeof message === 'string' && message ? message : 'Could not create group. Please try again.');
     } finally {
       setLoading(false);
     }
@@ -51,16 +56,8 @@ export default function CreateGroupModal({ onClose, onCreated }: Props) {
             <input value={description} onChange={(e) => setDescription(e.target.value)} className="field-input" />
           </div>
           <div>
-            <label className="block text-sm font-medium text-ink-600 dark:text-ink-100 mb-1">
-              Member emails (comma separated)
-            </label>
-            <input
-              value={emailsInput}
-              onChange={(e) => setEmailsInput(e.target.value)}
-              placeholder="bob@example.com, carol@example.com"
-              className="field-input"
-            />
-            <p className="text-xs text-ink-400 mt-1">Members must already have a Splitly account.</p>
+            <MemberPicker selected={people} onChange={setPeople} query={query} onQueryChange={setQuery} />
+            <p className="text-xs text-ink-400 mt-1">You can also add people later.</p>
           </div>
           {error && <p role="alert" className="text-sm text-rust-600 dark:text-rust-400 bg-rust-500/10 rounded-md px-3 py-2">{error}</p>}
           <div className="flex justify-end gap-2 pt-2">

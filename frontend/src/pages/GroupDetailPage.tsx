@@ -16,6 +16,7 @@ import { expensesApi, groupsApi } from '../api/endpoints';
 import type { CategoryBreakdown, Expense, GroupBalances, GroupDetail, MonthlyTrend } from '../types';
 import { useAuth } from '../context/AuthContext';
 import AddExpenseModal from '../components/AddExpenseModal';
+import AddMemberModal from '../components/AddMemberModal';
 import CategoryIcon from '../components/CategoryIcon';
 
 const COLORS = ['#3f6b52', '#bd5b34', '#b98a2e', '#5b7268', '#6fa085', '#d17a54', '#33473d'];
@@ -34,6 +35,7 @@ export default function GroupDetailPage() {
   const [monthlyData, setMonthlyData] = useState<MonthlyTrend[]>([]);
   const [tab, setTab] = useState<Tab>('expenses');
   const [showAddExpense, setShowAddExpense] = useState(false);
+  const [showAddMember, setShowAddMember] = useState(false);
   const [loading, setLoading] = useState(true);
 
   const loadAll = () => {
@@ -88,11 +90,31 @@ export default function GroupDetailPage() {
         <h1 className="font-display text-3xl font-semibold tracking-tight text-ink-900 dark:text-paper-100">
           {group.name}
         </h1>
-        <button onClick={() => setShowAddExpense(true)} className="btn-primary">
-          + Add expense
-        </button>
+        <div className="flex flex-wrap justify-end gap-2">
+          <button
+            onClick={() => setShowAddMember(true)}
+            className="px-4 py-2 text-sm rounded-md font-semibold border border-moss-600 text-moss-700 dark:text-moss-400 hover:bg-moss-500/10 transition-colors"
+          >
+            + Add member
+          </button>
+          <button onClick={() => setShowAddExpense(true)} className="btn-primary">
+            + Add expense
+          </button>
+        </div>
       </div>
-      {group.description && <p className="text-sm text-ink-400 mb-6">{group.description}</p>}
+      {group.description && <p className="text-sm text-ink-400">{group.description}</p>}
+
+      <div className="flex flex-wrap items-center gap-2 mt-3 mb-6">
+        {group.members.map((m) => (
+          <span
+            key={m.userId}
+            title={m.email}
+            className="text-xs text-ink-400 border border-paper-300 dark:border-ink-600 rounded-full px-2.5 py-1"
+          >
+            {m.name}
+          </span>
+        ))}
+      </div>
 
       <div className="inline-flex gap-1 border-b-2 border-paper-300 dark:border-ink-600 mb-6">
         {TABS.map((t) => (
@@ -239,6 +261,18 @@ export default function GroupDetailPage() {
             )}
           </div>
         </div>
+      )}
+
+      {showAddMember && (
+        <AddMemberModal
+          groupId={groupId}
+          members={group.members}
+          onClose={() => setShowAddMember(false)}
+          onAdded={() => {
+            setShowAddMember(false);
+            loadAll();
+          }}
+        />
       )}
 
       {showAddExpense && user && (

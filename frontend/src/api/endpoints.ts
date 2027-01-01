@@ -5,6 +5,7 @@ import type {
   Expense,
   GroupBalances,
   GroupDetail,
+  GroupMember,
   GroupSummary,
   MonthlyTrend,
   SplitType,
@@ -20,6 +21,10 @@ export const authApi = {
     client.post<{ resetToken: string | null }>('/auth/forgot-password', { email }).then((r) => r.data),
   resetPassword: (token: string, newPassword: string) =>
     client.post('/auth/reset-password', { token, newPassword }),
+};
+
+export const usersApi = {
+  search: (q: string) => client.get<GroupMember[]>('/users/search', { params: { q } }).then((r) => r.data),
 };
 
 export const groupsApi = {

@@ -22,6 +22,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\..\src\ExpenseSplitter.Api\ExpenseSplitter.Api.csproj" />
     <ProjectReference Include="..\..\src\ExpenseSplitter.Core\ExpenseSplitter.Core.csproj" />
     <ProjectReference Include="..\..\src\ExpenseSplitter.Infrastructure\ExpenseSplitter.Infrastructure.csproj" />
   </ItemGroup>
