@@ -10,6 +10,8 @@ namespace ExpenseSplitter.Api.Controllers;
 [Route("api/[controller]")]
 public class GroupsController : ApiControllerBase
 {
+    private const int MaxNameLength = 100;
+
     private readonly AppDbContext _db;
 
     public GroupsController(AppDbContext db)
@@ -24,12 +26,18 @@ public class GroupsController : ApiControllerBase
             .Where(g => g.Members.Any(m => m.UserId == CurrentUserId))
             .Include(g => g.Members)
             .Include(g => g.Expenses).ThenInclude(e => e.Shares)
+            .Include(g => g.Expenses).ThenInclude(e => e.Payments)
+            .AsSplitQuery()
             .ToListAsync();
+
+        var groupIds = groups.Select(g => g.Id).ToList();
+        var settlements = (await _db.Settlements.Where(s => groupIds.Contains(s.GroupId)).ToListAsync())
+            .ToLookup(s => s.GroupId);
 
         var result = groups.Select(g =>
         {
-            decimal balance = ComputeUserBalance(g, CurrentUserId);
-            return new GroupSummaryDto(g.Id, g.Name, g.Description, g.Members.Count, balance);
+            var balances = BalanceCalculator.Calculate(g.Members.Select(m => m.UserId), g.Expenses, settlements[g.Id]);
+            return new GroupSummaryDto(g.Id, g.Name, g.Description, g.Members.Count, Math.Round(balances[CurrentUserId], 2));
         }).ToList();
 
         return Ok(result);
@@ -65,12 +73,24 @@ public class GroupsController : ApiControllerBase
             .Where(e => e.Length > 0)
             .Distinct()
             .ToList();
-        var users = await _db.Users.Where(u => emails.Contains(u.Email)).ToListAsync();
+        var users = await _db.Users
+            .Where(u => u.Id == CurrentUserId || (u.Email != null && emails.Contains(u.Email)))
+            .ToListAsync();
 
         // Reject unknown emails instead of skipping them, so nobody is left out without the creator noticing.
         var unknownEmails = emails.Except(users.Select(u => u.Email)).ToList();
         if (unknownEmails.Count > 0)
-            return BadRequest($"No account found for: {string.Join(", ", unknownEmails)}. They need to register first.");
+            return BadRequest($"No account found for: {string.Join(", ", unknownEmails)}. Add them by name instead.");
+
+        var takenNames = users.Select(u => u.Name).ToList();
+        foreach (var guestName in request.GuestNames ?? new List<string>())
+        {
+            var error = ValidateGuestName(guestName, takenNames);
+            if (error is not null) return BadRequest(error);
+
+            takenNames.Add(guestName.Trim());
+            users.Add(new User { Name = guestName.Trim() });
+        }
 
         var group = new Group
         {
@@ -78,10 +98,8 @@ public class GroupsController : ApiControllerBase
             Description = request.Description,
             CreatedByUserId = CurrentUserId
         };
-        group.Members.Add(new GroupMember { UserId = CurrentUserId });
-
-        foreach (var user in users.Where(u => u.Id != CurrentUserId))
-            group.Members.Add(new GroupMember { UserId = user.Id });
+        foreach (var user in users)
+            group.Members.Add(new GroupMember { User = user });
 
         _db.Groups.Add(group);
         await _db.SaveChangesAsync();
@@ -92,9 +110,12 @@ public class GroupsController : ApiControllerBase
     [HttpPost("{id}/members")]
     public async Task<IActionResult> AddMember(int id, AddMemberRequest request)
     {
-        var group = await _db.Groups.Include(g => g.Members).FirstOrDefaultAsync(g => g.Id == id);
+        var group = await _db.Groups.Include(g => g.Members).ThenInclude(m => m.User).FirstOrDefaultAsync(g => g.Id == id);
         if (group is null) return NotFound();
         if (!group.Members.Any(m => m.UserId == CurrentUserId)) return Forbid();
+
+        if (string.IsNullOrWhiteSpace(request.Email))
+            return await AddGuest(group, request.GuestName);
 
         var normalizedEmail = request.Email.Trim().ToLowerInvariant();
         var user = await _db.Users.FirstOrDefaultAsync(u => u.Email == normalizedEmail);
@@ -108,13 +129,35 @@ public class GroupsController : ApiControllerBase
         return NoContent();
     }
 
+    private async Task<IActionResult> AddGuest(Group group, string? name)
+    {
+        var error = ValidateGuestName(name, group.Members.Select(m => m.User.Name));
+        if (error is not null) return BadRequest(error);
+
+        group.Members.Add(new GroupMember { User = new User { Name = name!.Trim() } });
+        await _db.SaveChangesAsync();
+        return NoContent();
+    }
+
+    // Two people with the same name couldn't be told apart on a bill.
+    private static string? ValidateGuestName(string? name, IEnumerable<string> takenNames)
+    {
+        var trimmed = name?.Trim();
+        if (string.IsNullOrEmpty(trimmed)) return "Name is required.";
+        if (trimmed.Length > MaxNameLength) return $"Name can't be longer than {MaxNameLength} characters.";
+        if (takenNames.Contains(trimmed, StringComparer.OrdinalIgnoreCase))
+            return $"\"{trimmed}\" is already in this group. Add a last name or initial.";
+        return null;
+    }
+
     [HttpGet("{id}/balances")]
     public async Task<ActionResult<GroupBalancesDto>> GetBalances(int id)
     {
         var group = await _db.Groups
             .Include(g => g.Members).ThenInclude(m => m.User)
-            .Include(g => g.Expenses).ThenInclude(e => e.Shares).ThenInclude(s => s.User)
-            .Include(g => g.Expenses).ThenInclude(e => e.PaidBy)
+            .Include(g => g.Expenses).ThenInclude(e => e.Shares)
+            .Include(g => g.Expenses).ThenInclude(e => e.Payments)
+            .AsSplitQuery()
             .FirstOrDefaultAsync(g => g.Id == id);
 
         if (group is null) return NotFound();
@@ -122,20 +165,7 @@ public class GroupsController : ApiControllerBase
 
         var settlements = await _db.Settlements.Where(s => s.GroupId == id).ToListAsync();
 
-        var netBalances = group.Members.ToDictionary(m => m.UserId, m => 0m);
-
-        foreach (var expense in group.Expenses)
-        {
-            netBalances[expense.PaidByUserId] = netBalances.GetValueOrDefault(expense.PaidByUserId) + expense.Amount;
-            foreach (var share in expense.Shares)
-                netBalances[share.UserId] = netBalances.GetValueOrDefault(share.UserId) - share.AmountOwed;
-        }
-
-        foreach (var settlement in settlements)
-        {
-            netBalances[settlement.FromUserId] = netBalances.GetValueOrDefault(settlement.FromUserId) + settlement.Amount;
-            netBalances[settlement.ToUserId] = netBalances.GetValueOrDefault(settlement.ToUserId) - settlement.Amount;
-        }
+        var netBalances = BalanceCalculator.Calculate(group.Members.Select(m => m.UserId), group.Expenses, settlements);
 
         var nameLookup = group.Members.ToDictionary(m => m.UserId, m => m.User.Name);
 
@@ -157,6 +187,10 @@ public class GroupsController : ApiControllerBase
         if (group is null) return NotFound();
         if (!group.Members.Any(m => m.UserId == CurrentUserId)) return Forbid();
         if (request.Amount <= 0) return BadRequest("Amount must be positive.");
+        if (!IsWholeCents(request.Amount)) return BadRequest("Amounts can have at most 2 decimal places.");
+        if (request.FromUserId == request.ToUserId) return BadRequest("A person can't pay themselves.");
+        if (!group.Members.Any(m => m.UserId == request.FromUserId) || !group.Members.Any(m => m.UserId == request.ToUserId))
+            return BadRequest("Both people must be members of the group.");
 
         _db.Settlements.Add(new Settlement
         {
@@ -167,17 +201,5 @@ public class GroupsController : ApiControllerBase
         });
         await _db.SaveChangesAsync();
         return NoContent();
-    }
-
-    private static decimal ComputeUserBalance(Group group, int userId)
-    {
-        decimal balance = 0;
-        foreach (var expense in group.Expenses)
-        {
-            if (expense.PaidByUserId == userId) balance += expense.Amount;
-            var share = expense.Shares.FirstOrDefault(s => s.UserId == userId);
-            if (share is not null) balance -= share.AmountOwed;
-        }
-        return Math.Round(balance, 2);
     }
 }

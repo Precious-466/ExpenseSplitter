@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { authApi } from '../api/endpoints';
+import { getErrorMessage } from '../api/errors';
 
 export default function ForgotPasswordPage() {
   const [email, setEmail] = useState('');
@@ -17,8 +18,8 @@ export default function ForgotPasswordPage() {
       const { resetToken } = await authApi.forgotPassword(email);
       setDevResetLink(resetToken ? `/reset-password?token=${resetToken}` : null);
       setSubmitted(true);
-    } catch {
-      setError('Something went wrong. Please try again.');
+    } catch (err) {
+      setError(getErrorMessage(err, 'Something went wrong. Please try again.'));
     } finally {
       setLoading(false);
     }

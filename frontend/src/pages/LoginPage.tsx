@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { getErrorMessage } from '../api/errors';
 
 export default function LoginPage() {
   const { login } = useAuth();
@@ -17,8 +18,8 @@ export default function LoginPage() {
     try {
       await login(email, password);
       navigate('/');
-    } catch {
-      setError('Invalid email or password.');
+    } catch (err) {
+      setError(getErrorMessage(err, 'Could not log in. Please try again.'));
     } finally {
       setLoading(false);
     }

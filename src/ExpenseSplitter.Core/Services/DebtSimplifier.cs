@@ -21,7 +21,8 @@ public static class DebtSimplifier
             var maxCreditor = balances.Aggregate((a, b) => a.Value >= b.Value ? a : b);
             var maxDebtor = balances.Aggregate((a, b) => a.Value <= b.Value ? a : b);
 
-            if (maxCreditor.Value == 0 && maxDebtor.Value == 0)
+            // Stop if only one side is left. Balances that don't cancel out would otherwise loop forever.
+            if (maxCreditor.Value <= 0 || maxDebtor.Value >= 0)
                 break;
 
             decimal settledAmount = Math.Min(maxCreditor.Value, -maxDebtor.Value);

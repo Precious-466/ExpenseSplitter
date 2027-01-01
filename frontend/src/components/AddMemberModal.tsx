@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { groupsApi } from "../api/endpoints";
+import { getErrorMessage } from "../api/errors";
 import type { GroupMember } from "../types";
 import MemberPicker from "./MemberPicker";
 
@@ -27,26 +28,22 @@ export default function AddMemberModal({
     setError("");
     if (query.trim()) {
       setError(
-        `Click a person to add "${query.trim()}", or clear the search box.`,
+        `Click "${query.trim()}" in the list to add them, or clear the search box.`,
       );
       return;
     }
     setLoading(true);
     try {
       for (const person of people) {
-        await groupsApi.addMember(groupId, person.email);
+        await groupsApi.addMember(groupId, person);
         // Drop each person once added, so retrying after an error doesn't add them twice.
         setPeople((prev) => prev.filter((p) => p.userId !== person.userId));
         setAddedIds((prev) => [...prev, person.userId]);
       }
       onAdded();
-    } catch (err: any) {
-      // Some API errors are plain text, others are objects that React can't display.
-      const message = err?.response?.data;
+    } catch (err) {
       setError(
-        typeof message === "string" && message
-          ? message
-          : "Could not add member. Please try again.",
+        getErrorMessage(err, "Could not add member. Please try again."),
       );
     } finally {
       setLoading(false);

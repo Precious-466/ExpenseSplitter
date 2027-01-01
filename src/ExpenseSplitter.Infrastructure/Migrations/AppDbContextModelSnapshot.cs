@@ -43,7 +43,7 @@ namespace ExpenseSplitter.Infrastructure.Migrations
                     b.Property<DateTime>("IncurredAt")
                         .HasColumnType("TEXT");
 
-                    b.Property<int>("PaidByUserId")
+                    b.Property<int?>("PaidByUserId")
                         .HasColumnType("INTEGER");
 
                     b.Property<int>("SplitType")
@@ -56,6 +56,31 @@ namespace ExpenseSplitter.Infrastructure.Migrations
                     b.HasIndex("PaidByUserId");
 
                     b.ToTable("Expenses");
+                });
+
+            modelBuilder.Entity("ExpenseSplitter.Core.Entities.ExpensePayment", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("ExpenseId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ExpenseId");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("ExpensePayments");
                 });
 
             modelBuilder.Entity("ExpenseSplitter.Core.Entities.ExpenseShare", b =>
@@ -212,7 +237,6 @@ namespace ExpenseSplitter.Infrastructure.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<string>("Email")
-                        .IsRequired()
                         .HasColumnType("TEXT");
 
                     b.Property<string>("Name")
@@ -220,7 +244,6 @@ namespace ExpenseSplitter.Infrastructure.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<string>("PasswordHash")
-                        .IsRequired()
                         .HasColumnType("TEXT");
 
                     b.HasKey("Id");
@@ -242,12 +265,30 @@ namespace ExpenseSplitter.Infrastructure.Migrations
                     b.HasOne("ExpenseSplitter.Core.Entities.User", "PaidBy")
                         .WithMany("ExpensesPaid")
                         .HasForeignKey("PaidByUserId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.Navigation("Group");
 
                     b.Navigation("PaidBy");
+                });
+
+            modelBuilder.Entity("ExpenseSplitter.Core.Entities.ExpensePayment", b =>
+                {
+                    b.HasOne("ExpenseSplitter.Core.Entities.Expense", "Expense")
+                        .WithMany("Payments")
+                        .HasForeignKey("ExpenseId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("ExpenseSplitter.Core.Entities.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Expense");
+
+                    b.Navigation("User");
                 });
 
             modelBuilder.Entity("ExpenseSplitter.Core.Entities.ExpenseShare", b =>
@@ -339,6 +380,8 @@ namespace ExpenseSplitter.Infrastructure.Migrations
 
             modelBuilder.Entity("ExpenseSplitter.Core.Entities.Expense", b =>
                 {
+                    b.Navigation("Payments");
+
                     b.Navigation("Shares");
                 });
 
