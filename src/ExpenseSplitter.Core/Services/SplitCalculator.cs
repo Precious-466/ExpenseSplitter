@@ -64,7 +64,7 @@ public static class SplitCalculator
             throw new ArgumentException($"Percentages must sum to 100 (got {totalPercent}).");
 
         var shares = participants
-            .Select(p => new ExpenseShare { UserId = p.UserId, AmountOwed = Math.Round(amount * (p.Value ?? 0) / 100, 2) })
+            .Select(p => new ExpenseShare { UserId = p.UserId, AmountOwed = Math.Round(amount * (p.Value ?? 0) / 100, 2, MidpointRounding.AwayFromZero) })
             .ToList();
 
         // fix rounding drift by adjusting the last share

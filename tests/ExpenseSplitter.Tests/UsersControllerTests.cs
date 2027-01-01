@@ -24,6 +24,7 @@ public class UsersControllerTests : IDisposable
         _db.Users.AddRange(
             _me,
             new User { Name = "Bob Rai", Email = "builder@example.com", PasswordHash = "not-used" },
+            new User { Name = "Guest Rai" },
             new User { Name = "Cat Lama", Email = "cat@example.com", PasswordHash = "not-used" });
         _db.SaveChanges();
     }
@@ -45,7 +46,7 @@ public class UsersControllerTests : IDisposable
     }
 
     [Fact]
-    public async Task Search_LeavesOutTheCurrentUser()
+    public async Task Search_LeavesOutTheCurrentUserAndGuests()
     {
         Assert.Equal("Bob Rai", Assert.Single(await Search("rai")).Name);
     }

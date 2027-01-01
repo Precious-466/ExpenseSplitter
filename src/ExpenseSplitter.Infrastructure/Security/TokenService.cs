@@ -19,6 +19,9 @@ public class TokenService : ITokenService
 
     public string GenerateToken(User user)
     {
+        if (user.Email is null)
+            throw new ArgumentException("Guests can't log in.", nameof(user));
+
         var claims = new[]
         {
             new Claim(JwtRegisteredClaimNames.Sub, user.Id.ToString()),

@@ -48,7 +48,7 @@ public class AuthController : ControllerBase
         await _db.SaveChangesAsync();
 
         var token = _tokenService.GenerateToken(user);
-        return Ok(new AuthResponse(token, user.Id, user.Name, user.Email));
+        return Ok(new AuthResponse(token, user.Id, user.Name, normalizedEmail));
     }
 
     [HttpPost("login")]
@@ -57,11 +57,11 @@ public class AuthController : ControllerBase
         var normalizedEmail = request.Email.Trim().ToLowerInvariant();
         var user = await _db.Users.FirstOrDefaultAsync(u => u.Email == normalizedEmail);
 
-        if (user is null || !_passwordHasher.Verify(request.Password, user.PasswordHash))
+        if (user?.PasswordHash is null || !_passwordHasher.Verify(request.Password, user.PasswordHash))
             return Unauthorized("Invalid email or password.");
 
         var token = _tokenService.GenerateToken(user);
-        return Ok(new AuthResponse(token, user.Id, user.Name, user.Email));
+        return Ok(new AuthResponse(token, user.Id, user.Name, normalizedEmail));
     }
 
     [HttpPost("forgot-password")]

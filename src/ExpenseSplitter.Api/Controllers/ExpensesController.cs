@@ -25,7 +25,9 @@ public class ExpensesController : ApiControllerBase
         var expenses = await _db.Expenses
             .Where(e => e.GroupId == groupId)
             .Include(e => e.PaidBy)
+            .Include(e => e.Payments).ThenInclude(p => p.User)
             .Include(e => e.Shares).ThenInclude(s => s.User)
+            .AsSplitQuery()
             .OrderByDescending(e => e.IncurredAt)
             .ToListAsync();
 
@@ -33,20 +35,67 @@ public class ExpensesController : ApiControllerBase
     }
 
     [HttpPost]
-    public async Task<ActionResult<ExpenseDto>> CreateExpense(int groupId, CreateExpenseRequest request)
+    public async Task<ActionResult<ExpenseDto>> CreateExpense(int groupId, SaveExpenseRequest request)
     {
-        var group = await _db.Groups.Include(g => g.Members).FirstOrDefaultAsync(g => g.Id == groupId);
-        if (group is null) return NotFound();
-        if (!group.Members.Any(m => m.UserId == CurrentUserId)) return Forbid();
+        var expense = new Expense { GroupId = groupId };
+        _db.Expenses.Add(expense);
+        return await SaveExpense(expense, request);
+    }
+
+    [HttpPut("{expenseId}")]
+    public async Task<ActionResult<ExpenseDto>> UpdateExpense(int groupId, int expenseId, SaveExpenseRequest request)
+    {
+        if (!await IsMember(groupId)) return Forbid();
+
+        var expense = await _db.Expenses
+            .Include(e => e.Payments)
+            .Include(e => e.Shares)
+            .AsSplitQuery()
+            .FirstOrDefaultAsync(e => e.Id == expenseId && e.GroupId == groupId);
+        if (expense is null) return NotFound();
+
+        return await SaveExpense(expense, request);
+    }
+
+    // Shared by create and update so both follow the same rules.
+    private async Task<ActionResult<ExpenseDto>> SaveExpense(Expense expense, SaveExpenseRequest request)
+    {
+        var members = await _db.GroupMembers
+            .Where(m => m.GroupId == expense.GroupId)
+            .Include(m => m.User)
+            .ToDictionaryAsync(m => m.UserId, m => m.User);
+        if (members.Count == 0) return NotFound();
+        if (!members.ContainsKey(CurrentUserId)) return Forbid();
 
         if (request.Amount <= 0) return BadRequest("Amount must be positive.");
+        if (!IsWholeCents(request.Amount)
+            || request.Participants.Any(p => !IsWholeCents(p.Value ?? 0))
+            || (request.Payments ?? new List<ExpensePaymentRequest>()).Any(p => !IsWholeCents(p.Amount)))
+            return BadRequest("Amounts can have at most 2 decimal places.");
         if (string.IsNullOrWhiteSpace(request.Description)) return BadRequest("Description is required.");
-
-        var memberIds = group.Members.Select(m => m.UserId).ToHashSet();
-        if (!memberIds.Contains(request.PaidByUserId))
+        if (request.PaidByUserId is int payerId && !members.ContainsKey(payerId))
             return BadRequest("Payer must be a member of the group.");
-        if (request.Participants.Any(p => !memberIds.Contains(p.UserId)))
+        if (request.Participants.Any(p => !members.ContainsKey(p.UserId)))
             return BadRequest("All participants must be members of the group.");
+        if (request.Participants.DistinctBy(p => p.UserId).Count() != request.Participants.Count)
+            return BadRequest("Each participant can only be listed once.");
+        if (request.Participants.Any(p => p.Value < 0))
+            return BadRequest("Split values can't be negative.");
+
+        var payments = (request.Payments ?? new List<ExpensePaymentRequest>()).Where(p => p.Amount != 0).ToList();
+        if (payments.Count > 0)
+        {
+            if (request.PaidByUserId is not null)
+                return BadRequest("Choose either one payer or several, not both.");
+            if (payments.Any(p => p.Amount < 0))
+                return BadRequest("Paid amounts can't be negative.");
+            if (payments.Any(p => !members.ContainsKey(p.UserId)))
+                return BadRequest("Everyone who paid must be a member of the group.");
+            if (payments.DistinctBy(p => p.UserId).Count() != payments.Count)
+                return BadRequest("Each person who paid can only be listed once.");
+            if (payments.Sum(p => p.Amount) != request.Amount)
+                return BadRequest($"Paid amounts ({payments.Sum(p => p.Amount)}) must add up to the expense total ({request.Amount}).");
+        }
 
         List<ExpenseShare> shares;
         try
@@ -61,25 +110,26 @@ public class ExpensesController : ApiControllerBase
             return BadRequest(ex.Message);
         }
 
-        var expense = new Expense
+        expense.Description = request.Description.Trim();
+        expense.Amount = request.Amount;
+        expense.Category = request.Category;
+        expense.SplitType = request.SplitType;
+        expense.PaidByUserId = request.PaidByUserId;
+        expense.PaidBy = request.PaidByUserId is int id ? members[id] : null;
+        expense.IncurredAt = request.IncurredAt ?? expense.IncurredAt; // Keeps the original date when editing.
+
+        expense.Payments.Clear();
+        foreach (var payment in payments)
+            expense.Payments.Add(new ExpensePayment { User = members[payment.UserId], UserId = payment.UserId, Amount = payment.Amount });
+
+        expense.Shares.Clear();
+        foreach (var share in shares)
         {
-            GroupId = groupId,
-            Description = request.Description.Trim(),
-            Amount = request.Amount,
-            Category = request.Category,
-            SplitType = request.SplitType,
-            PaidByUserId = request.PaidByUserId,
-            IncurredAt = request.IncurredAt ?? DateTime.UtcNow,
-            Shares = shares
-        };
+            share.User = members[share.UserId];
+            expense.Shares.Add(share);
+        }
 
-        _db.Expenses.Add(expense);
         await _db.SaveChangesAsync();
-
-        await _db.Entry(expense).Reference(e => e.PaidBy).LoadAsync();
-        foreach (var share in expense.Shares)
-            await _db.Entry(share).Reference(s => s.User).LoadAsync();
-
         return Ok(ToDto(expense));
     }
 
@@ -137,7 +187,8 @@ public class ExpensesController : ApiControllerBase
         e.Category,
         e.SplitType,
         e.PaidByUserId,
-        e.PaidBy.Name,
+        e.PaidBy?.Name,
         e.IncurredAt,
-        e.Shares.Select(s => new ExpenseShareDto(s.UserId, s.User.Name, s.AmountOwed, s.IsSettled)).ToList());
+        e.Shares.Select(s => new ExpenseShareDto(s.UserId, s.User.Name, s.AmountOwed, s.IsSettled)).ToList(),
+        e.Payments.Select(p => new ExpensePaymentDto(p.UserId, p.User.Name, p.Amount)).ToList());
 }

@@ -1,20 +1,25 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { groupsApi } from '../api/endpoints';
+import { getErrorMessage } from '../api/errors';
 import type { GroupSummary } from '../types';
 import CreateGroupModal from '../components/CreateGroupModal';
+import ErrorBanner from '../components/ErrorBanner';
 
 export default function DashboardPage() {
   const [groups, setGroups] = useState<GroupSummary[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [showModal, setShowModal] = useState(false);
   const navigate = useNavigate();
 
   const load = () => {
     setLoading(true);
+    setLoadError('');
     groupsApi
       .list()
       .then(setGroups)
+      .catch((err) => setLoadError(getErrorMessage(err, 'Could not load your groups.')))
       .finally(() => setLoading(false));
   };
 
@@ -46,6 +51,8 @@ export default function DashboardPage() {
             <div key={i} className="h-32 rounded-sm bg-paper-200/60 dark:bg-ink-800/60 animate-pulse" />
           ))}
         </div>
+      ) : loadError ? (
+        <ErrorBanner message={loadError} onRetry={load} />
       ) : groups.length === 0 ? (
         <div className="text-center py-20 border-2 border-dashed border-paper-300 dark:border-ink-600 rounded-sm">
           <div className="mx-auto mb-4 grid place-items-center h-12 w-11 rounded-b-lg bg-moss-600 text-paper-50 font-display text-xl shadow-[0_3px_0_var(--color-moss-900)]">

@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { authApi } from '../api/endpoints';
+import { getErrorMessage } from '../api/errors';
 
 export default function ResetPasswordPage() {
   const [searchParams] = useSearchParams();
@@ -20,8 +21,8 @@ export default function ResetPasswordPage() {
       await authApi.resetPassword(token, password);
       setDone(true);
       setTimeout(() => navigate('/login'), 1500);
-    } catch {
-      setError('This reset link is invalid or has expired.');
+    } catch (err) {
+      setError(getErrorMessage(err, 'Could not reset the password. Please try again.'));
     } finally {
       setLoading(false);
     }

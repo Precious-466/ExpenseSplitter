@@ -24,11 +24,11 @@ public class UsersController : ApiControllerBase
         if (string.IsNullOrEmpty(term)) return Ok(new List<UserSearchResultDto>());
 
         var users = await _db.Users
-            .Where(u => u.Id != CurrentUserId)
-            .Where(u => u.Name.ToLower().Contains(term) || u.Email.StartsWith(term))
+            .Where(u => u.Id != CurrentUserId && u.Email != null) // Guests stay private to their group.
+            .Where(u => u.Name.ToLower().Contains(term) || u.Email!.StartsWith(term))
             .OrderBy(u => u.Name).ThenBy(u => u.Id)
             .Take(MaxResults)
-            .Select(u => new UserSearchResultDto(u.Id, u.Name, u.Email))
+            .Select(u => new UserSearchResultDto(u.Id, u.Name, u.Email!))
             .ToListAsync();
 
         return Ok(users);

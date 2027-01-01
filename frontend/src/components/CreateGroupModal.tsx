@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { groupsApi } from '../api/endpoints';
+import { getErrorMessage } from '../api/errors';
 import type { GroupMember } from '../types';
 import MemberPicker from './MemberPicker';
 
@@ -20,17 +21,15 @@ export default function CreateGroupModal({ onClose, onCreated }: Props) {
     e.preventDefault();
     setError('');
     if (query.trim()) {
-      setError(`Click a person to add "${query.trim()}", or clear the search box.`);
+      setError(`Click "${query.trim()}" in the list to add them, or clear the search box.`);
       return;
     }
     setLoading(true);
     try {
-      const group = await groupsApi.create(name, description, people.map((p) => p.email));
+      const group = await groupsApi.create(name, description, people);
       onCreated(group.id);
-    } catch (err: any) {
-      // Some API errors are plain text, others are objects that React can't display.
-      const message = err?.response?.data;
-      setError(typeof message === 'string' && message ? message : 'Could not create group. Please try again.');
+    } catch (err) {
+      setError(getErrorMessage(err, 'Could not create group. Please try again.'));
     } finally {
       setLoading(false);
     }
@@ -57,7 +56,7 @@ export default function CreateGroupModal({ onClose, onCreated }: Props) {
           </div>
           <div>
             <MemberPicker selected={people} onChange={setPeople} query={query} onQueryChange={setQuery} />
-            <p className="text-xs text-ink-400 mt-1">You can also add people later.</p>
+            <p className="text-xs text-ink-400 mt-1">No account needed. You can also add people later.</p>
           </div>
           {error && <p role="alert" className="text-sm text-rust-600 dark:text-rust-400 bg-rust-500/10 rounded-md px-3 py-2">{error}</p>}
           <div className="flex justify-end gap-2 pt-2">

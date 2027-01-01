@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { getErrorMessage } from '../api/errors';
 
 export default function RegisterPage() {
   const { register } = useAuth();
@@ -18,8 +19,8 @@ export default function RegisterPage() {
     try {
       await register(name, email, password);
       navigate('/');
-    } catch (err: any) {
-      setError(err?.response?.data ?? 'Registration failed.');
+    } catch (err) {
+      setError(getErrorMessage(err, 'Registration failed. Check your details and try again.'));
     } finally {
       setLoading(false);
     }

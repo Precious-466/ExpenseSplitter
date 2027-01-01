@@ -93,6 +93,52 @@ public class GroupsControllerTests : IDisposable
         Assert.IsType<ForbidResult>(result);
     }
 
+    [Fact]
+    public async Task CreateGroup_WithGuestNames_AddsPeopleWithoutAccounts()
+    {
+        var result = await ControllerFor(_ann).CreateGroup(
+            new CreateGroupRequest("Trip", null, new List<string>(), new List<string> { " Sita ", "Hari" }));
+
+        var group = Assert.IsType<GroupDetailDto>(Assert.IsType<OkObjectResult>(result.Result).Value);
+        Assert.Equal(new[] { "Hari", "Sita", "ann" }, group.Members.Select(m => m.Name).Order(StringComparer.Ordinal));
+        Assert.Equal(2, group.Members.Count(m => m.Email is null));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("ANN")]
+    public async Task CreateGroup_BlankOrTakenGuestName_IsRejectedAndNothingIsSaved(string guestName)
+    {
+        var result = await ControllerFor(_ann).CreateGroup(
+            new CreateGroupRequest("Trip", null, new List<string>(), new List<string> { guestName }));
+
+        Assert.IsType<BadRequestObjectResult>(result.Result);
+        Assert.Empty(_db.Groups);
+        Assert.Equal(3, await _db.Users.CountAsync());
+    }
+
+    [Fact]
+    public async Task AddMember_Guest_IsAddedOnceAndCountsInBalances()
+    {
+        var group = await CreateGroup();
+        var controller = ControllerFor(_ann);
+
+        Assert.IsType<NoContentResult>(await controller.AddMember(group.Id, new AddMemberRequest(null, "Sita")));
+        Assert.IsType<BadRequestObjectResult>(await controller.AddMember(group.Id, new AddMemberRequest(null, "sita")));
+
+        var sita = await _db.Users.SingleAsync(u => u.Name == "Sita");
+        _db.Expenses.Add(new Expense
+        {
+            GroupId = group.Id, Description = "Dinner", Amount = 100, PaidByUserId = sita.Id,
+            Shares = { new ExpenseShare { UserId = _ann.Id, AmountOwed = 50 }, new ExpenseShare { UserId = sita.Id, AmountOwed = 50 } }
+        });
+        await _db.SaveChangesAsync();
+
+        var balances = Assert.IsType<GroupBalancesDto>(
+            Assert.IsType<OkObjectResult>((await controller.GetBalances(group.Id)).Result).Value);
+        Assert.Equal(50, balances.Balances.Single(b => b.UserId == sita.Id).NetBalance);
+    }
+
     private static User NewUser(string name) =>
         new() { Name = name, Email = $"{name}@example.com", PasswordHash = "not-used" };
 

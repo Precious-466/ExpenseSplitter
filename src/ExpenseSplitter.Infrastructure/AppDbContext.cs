@@ -12,6 +12,7 @@ public class AppDbContext : DbContext
     public DbSet<GroupMember> GroupMembers => Set<GroupMember>();
     public DbSet<Expense> Expenses => Set<Expense>();
     public DbSet<ExpenseShare> ExpenseShares => Set<ExpenseShare>();
+    public DbSet<ExpensePayment> ExpensePayments => Set<ExpensePayment>();
     public DbSet<Settlement> Settlements => Set<Settlement>();
     public DbSet<PasswordResetToken> PasswordResetTokens => Set<PasswordResetToken>();
 
@@ -66,6 +67,22 @@ public class AppDbContext : DbContext
             .WithMany()
             .HasForeignKey(es => es.UserId)
             .OnDelete(DeleteBehavior.Restrict);
+
+        modelBuilder.Entity<ExpensePayment>()
+            .HasOne(p => p.Expense)
+            .WithMany(e => e.Payments)
+            .HasForeignKey(p => p.ExpenseId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        modelBuilder.Entity<ExpensePayment>()
+            .HasOne(p => p.User)
+            .WithMany()
+            .HasForeignKey(p => p.UserId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        modelBuilder.Entity<ExpensePayment>()
+            .Property(p => p.Amount)
+            .HasPrecision(18, 2);
 
         modelBuilder.Entity<Expense>()
             .Property(e => e.Amount)
