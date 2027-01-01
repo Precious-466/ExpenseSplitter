@@ -60,6 +60,18 @@ public class GroupsController : ApiControllerBase
         if (string.IsNullOrWhiteSpace(request.Name))
             return BadRequest("Group name is required.");
 
+        var emails = request.MemberEmails
+            .Select(e => e.Trim().ToLowerInvariant())
+            .Where(e => e.Length > 0)
+            .Distinct()
+            .ToList();
+        var users = await _db.Users.Where(u => emails.Contains(u.Email)).ToListAsync();
+
+        // Reject unknown emails instead of skipping them, so nobody is left out without the creator noticing.
+        var unknownEmails = emails.Except(users.Select(u => u.Email)).ToList();
+        if (unknownEmails.Count > 0)
+            return BadRequest($"No account found for: {string.Join(", ", unknownEmails)}. They need to register first.");
+
         var group = new Group
         {
             Name = request.Name.Trim(),
@@ -68,13 +80,8 @@ public class GroupsController : ApiControllerBase
         };
         group.Members.Add(new GroupMember { UserId = CurrentUserId });
 
-        foreach (var email in request.MemberEmails.Distinct(StringComparer.OrdinalIgnoreCase))
-        {
-            var normalizedEmail = email.Trim().ToLowerInvariant();
-            var user = await _db.Users.FirstOrDefaultAsync(u => u.Email == normalizedEmail);
-            if (user is null || user.Id == CurrentUserId) continue;
+        foreach (var user in users.Where(u => u.Id != CurrentUserId))
             group.Members.Add(new GroupMember { UserId = user.Id });
-        }
 
         _db.Groups.Add(group);
         await _db.SaveChangesAsync();
